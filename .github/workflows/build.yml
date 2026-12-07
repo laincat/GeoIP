@@ -1,6 +1,9 @@
 name: Build Country.mmdb
 
 on:
+  # 上游数据源变化时由 Cloudflare Worker 触发；cron 仍作兜底。
+  repository_dispatch:
+    types: [upstream-release]
   workflow_dispatch:
   schedule:
     - cron: "7 * * * *"
