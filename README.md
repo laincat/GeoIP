@@ -216,6 +216,14 @@ CI 取当前修订的提交时间作为该值，因此同一提交配合相同�
 
 **产物没变就不发布。** 全部四种二进制、校验文件和输入清单与线上逐字节一致，且所需附件齐全时（改了文档或 workflow 后 push 是常见场景），后面推分支、发 Release、刷 jsDelivr 三步全部跳过。取不到线上附件或元数据时一律按「有变化」处理 —— 短路是优化，不能变成漏发的原因。
 
+## 依赖维护
+
+Dependabot 每天在北京时间 09:00 检查三个生态：Go modules（`go.mod`）、pip（`requirements-ci.txt`，独立的 MMDB 校验脚本从它安装）和 GitHub Actions。patch/minor 合并成一个 PR，major 单独开 —— 一次大版本是决定，不是补丁。
+
+**本仓的 Dependabot PR 由 validated-merge 在 validation 绿后自动合。** 路径是 `Dependabot validated merge`（`.github/workflows/dependabot-auto-merge.yml`）等 `Dependency validation` 跑完再动手：只合 bot 签名提交、元数据能确认是 patch/minor、且该 PR 最新提交本身跑过校验的那一个；major 与无法确认的元数据一律留给人工。这条自动合并是「验证通过之后」的动作，不是无门槛合并。VeneraCat 家族（Core / Sources / Nekophage / Nekularity / nsgo-pilot）不走这条路径，一律人工合并。
+
+Action 固定到完整 commit SHA 并保留版本注释。
+
 ## 与上游的关系
 
 代码底座来自 [Loyalsoldier/geoip](https://github.com/Loyalsoldier/geoip)（GPL-3.0），本项目在其基础上做了这些收敛：
