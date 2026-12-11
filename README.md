@@ -2,7 +2,7 @@
 
 开箱可用的 IP 与域名地理数据，覆盖 mihomo 的四个字段：`geoip`、`mmdb`、`asn`、`geosite`，同时兼容 Surge / Clash / sing-box。
 
-每天自动构建一次，产物发布到 GitHub Release 附件（`releases/latest` 是 GitHub 的魔法别名，永远指向最新一版），并同步到 CNB 镜像。
+上游变化会触发构建，GitHub Actions 另在每小时 UTC 第 7 分钟安排兜底运行。新产物发布到 GitHub Release，再同步到 CNB 镜像。
 
 > Release 的 tag 固定为 `geoip`，**每次构建覆盖同名附件** —— 所以这里永远只有一条 Release、一个 tag。
 > （2026-09-17 之前是每版打一个时间戳 tag，三年攒了 1409 个，已清理并修正。）
@@ -29,11 +29,12 @@ https://github.com/laincat/GeoIP/releases/latest/download/GeoLite2-ASN.mmdb
 https://github.com/laincat/GeoIP/releases/latest/download/geosite.dat
 ```
 
-校验和与版本号：
+校验和、版本号与完整快照清单：
 
 ```
 https://github.com/laincat/GeoIP/releases/latest/download/artifacts.sha256sum
 https://github.com/laincat/GeoIP/releases/latest/download/version
+https://github.com/laincat/GeoIP/releases/latest/download/snapshot-manifest.json
 ```
 
 备用链路：`release` 分支（jsDelivr 读的分支）与 jsDelivr。jsDelivr 对单文件有 20MB 上限，`Country.mmdb` 接近该阈值时可能 403，此时以上面的 Release 地址为准：
@@ -49,9 +50,10 @@ https://cnb.cool/laincat/GeoIP/-/releases/download/geoip/Country.mmdb
 https://cnb.cool/laincat/GeoIP/-/releases/download/geoip/geoip.dat
 https://cnb.cool/laincat/GeoIP/-/releases/download/geoip/GeoLite2-ASN.mmdb
 https://cnb.cool/laincat/GeoIP/-/releases/download/geoip/geosite.dat
+https://cnb.cool/laincat/GeoIP/-/releases/download/geoip/snapshot-manifest.json
 ```
 
-> CNB 与 GitHub 两侧都用 `main` 分支，内容一致。
+> CNB 在 GitHub 发布后同步，期间可能仍提供上一版。需要确认两个镜像是同一批时，请比较两侧 `snapshot-manifest.json` 的源提交和文件 SHA-256，不要只比较固定标签。
 
 mihomo 配置里这样引：
 
@@ -210,7 +212,7 @@ CI 取当前修订的提交时间作为该值，因此同一提交配合相同�
 
 ## 自动化
 
-每天北京时间 04:30 构建一次，流程是：取数 → 构建四个产物 → 三道校验 → 发布。
+构建由上游变化事件、每小时 UTC `:07` 的兜底调度、相关 `main` 提交或手动派发触发。流程：取数 → 构建四个产物 → 三道校验 → 发布。
 
 **发布到两个去处，都不占仓库体积。** Release 附件的 tag 固定为 `geoip`，每次覆盖同名附件，永远只有一条 Release、一个 tag；`release` 分支则是「干净目录 git init + 孤立 + force-push」，永远只有 1 个提交，供 jsDelivr 读。仓库另有 CNB 镜像同步。
 
