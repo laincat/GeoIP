@@ -1,0 +1,14 @@
+{
+  "files": {
+    "Country.mmdb": "86c1a34c56f9da6002258877d56b325443ea3817c367e464a0890cf971b6d45c",
+    "Country.mmdb.sha256sum": "2196d308de6f75516566b188e663684a8d9e35090f0bc575ae55bab723b5937f",
+    "GeoLite2-ASN.mmdb": "c3e7be5dab991cc0086e1250f6d2b4b522e5d991e1b40f0daa58feff999d9e00",
+    "artifacts.sha256sum": "fc740092a62ec83259f913393aa9edb94cc532a4261152e4922651eb3958c702",
+    "geoip.dat": "c0ceb75916a2100c1f330a5f30aa8d766b027dad7741c5aa52f0e8e476c0706b",
+    "geosite.dat": "7c0240b065928fb2dffbbed236f13611e8be8a8c028b68dd2d2add94fe5b0b33",
+    "inputs.json": "b503d82b9b7c0fb1c7604addf97f96f25b497275970c71d101095fb2e2e8cfbb",
+    "version": "f1612153ddf2142cafe332a6d8376f1cf3e27abb1976d35a09953880dab335db"
+  },
+  "schema": 1,
+  "source_sha": "2cea1a096cf1b9d7ed6785c56ce6f57939506e3b"
+}
