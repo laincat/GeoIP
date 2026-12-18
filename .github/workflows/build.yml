@@ -9,7 +9,7 @@ on:
     - cron: "7 * * * *"
   push:
     branches: [main]
-    paths-ignore: ["*.md", "LICENSE*", ".gitignore", ".github/dependabot.yml"]
+    paths-ignore: ["*.md", "docs/**/*.md", "LICENSE*", ".gitignore", ".github/dependabot.yml"]
 
 permissions:
   contents: read
@@ -42,50 +42,12 @@ jobs:
           python3 -m unittest discover -s scripts -p 'test_*.py'
           go test -race ./...
           go vet ./...
-      - name: Set reproducible epoch
-        run: echo "SOURCE_DATE_EPOCH=$(git log -1 --pretty=%ct)" >> "$GITHUB_ENV"
       - name: Download input data
         env:
           IPINFO_TOKEN: ${{ secrets.IPINFO_TOKEN }}
         run: bash ./scripts/fetch-data.sh
-      - name: Snapshot and validate service inputs
-        run: python3 scripts/source_snapshot.py snapshot
-      - name: Build all four products
-        run: |
-          set -euo pipefail
-          go build -o ./geoip ./cmd/geoip
-          ./geoip convert -c ./config.snapshot.json
-          ./geoip convert -c ./config-asn.json
-          bash scripts/build-geosite.sh
-      - name: Verify all-product reproducibility from frozen inputs
-        run: |
-          set -euo pipefail
-          (cd output && sha256sum Country.mmdb geoip.dat GeoLite2-ASN.mmdb geosite.dat) > "$RUNNER_TEMP/first.sha256sum"
-          ./geoip convert -c ./config.snapshot.json
-          ./geoip convert -c ./config-asn.json
-          bash scripts/build-geosite.sh --reuse-inputs
-          (cd output && sha256sum -c "$RUNNER_TEMP/first.sha256sum")
-      - name: Verify both MMDB structures
-        run: |
-          set -euo pipefail
-          go tool mmdbverify -file output/Country.mmdb
-          go tool mmdbverify -file output/GeoLite2-ASN.mmdb
-      - name: Verify independent content and rule semantics
-        run: |
-          set -euo pipefail
-          python3 scripts/verify_mmdb.py output/Country.mmdb
-          python3 scripts/verify_mmdb_vs_source.py output/Country.mmdb --config config.snapshot.json
-          python3 scripts/verify_products.py
-      - name: Generate complete manifests
-        run: |
-          set -euo pipefail
-          python3 scripts/source_snapshot.py manifest
-          cd output
-          sha256sum Country.mmdb > Country.mmdb.sha256sum
-          sha256sum Country.mmdb geoip.dat GeoLite2-ASN.mmdb geosite.dat > artifacts.sha256sum
-          date -u +%Y%m%d%H%M > version
-      - name: Seal coherent release snapshot
-        run: python3 tools/release_snapshot.py build output --source "$GITHUB_SHA"
+      - name: Freeze inputs, rebuild, verify all four products and seal the snapshot
+        run: bash scripts/build-verified.sh
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: verified-products
@@ -134,23 +96,7 @@ jobs:
           git remote add origin "https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
           git push -f origin release
 
-      # 发布 GitHub Release。
-      #
-      # 为什么之前 releases 页面是空的：上面那步只做了 `git push release`，
-      # 从头到尾没调用过 Releases API —— 推分支 ≠ 建 Release，两者是独立的
-      # 东西。Releases API 生成的 Release 对象才带附件和 releases/latest 指针。
-      #
-      # tag 是**固定**的 `geoip`（见 Set variables 的说明），不是每版一个。
-      # release 已存在时本 action 会**更新**它；附件同名会被覆盖
-      # （`overwrite_files` 默认 true）。于是 releases 页面永远只有一条，
-      # tags 页面只有一个 tag，下游地址也恒定：
-      #     https://github.com/laincat/GeoIP/releases/latest/download/Country.mmdb
-      #
-      # 注意这一步**不依赖** release 分支：附件直接来自 ./output 里的文件。
-      # 不再需要 release 分支时删掉上一步即可，本步照常工作。
-      #
-      # 另：上一步在 ./output 里 git init 过，所以这里必须逐个列文件名，
-      # 不能用 `output/*` 之类的通配（会把 ./output/.git 也扫进来）。
+      # List assets explicitly to exclude output/.git. Upload the seal last.
       - name: Publish GitHub Release
         if: steps.delta.outputs.skip != '1'
         uses: softprops/action-gh-release@88b783939ccdbabad21b9a37510aed7fad5f2e60 # v3.0.5

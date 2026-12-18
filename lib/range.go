@@ -82,5 +82,24 @@ func SkipByIPType(ipRange netipx.IPRange, onlyIPType IPType) bool {
 	}
 }
 
-// gzipReadCloser、OpenMaybeGzip、IsRemoteURI 已移入 fetch.go —— 它们是「取数」
-// 而不是「区间」的事，放在这里会让两个关注点互相牵扯。
+// ASNLists maps an ASN to every configured category, including AS-prefixed array entries.
+func (w WantedListExtended) ASNLists() map[string][]string {
+	lists := make(map[string][]string)
+	for name, asns := range w.TypeMap {
+		name = strings.ToUpper(strings.TrimSpace(name))
+		if name == "" {
+			continue
+		}
+		for _, asn := range asns {
+			if asn = NormalizeASN(asn); asn != "" {
+				lists[asn] = append(lists[asn], name)
+			}
+		}
+	}
+	for _, asn := range w.TypeSlice {
+		if asn = NormalizeASN(asn); asn != "" {
+			lists[asn] = append(lists[asn], "AS"+asn)
+		}
+	}
+	return lists
+}

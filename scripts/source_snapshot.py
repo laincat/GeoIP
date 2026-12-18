@@ -11,7 +11,10 @@ import sys
 import urllib.request
 import urllib.error
 import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from tempfile import TemporaryDirectory
+from urllib.parse import urlsplit
 from verify_mmdb_vs_source import strip_jsonc
 
 PRIVATE = ('0.0.0.0/8 10.0.0.0/8 100.64.0.0/10 127.0.0.0/8 169.254.0.0/16 '
@@ -21,12 +24,12 @@ PRIVATE = ('0.0.0.0/8 10.0.0.0/8 100.64.0.0/10 127.0.0.0/8 169.254.0.0/16 '
 
 
 def config(path):
-    return json.loads(strip_jsonc(Path(path).read_text()))
+    return json.loads(strip_jsonc(Path(path).read_text(encoding='utf-8')))
 
 
 def ranges(path):
     """TSV: reject malformed/mixed-family/reversed intervals; ASN 0 is unassigned."""
-    with gzip.open(path, 'rt') as stream:
+    with gzip.open(path, 'rt', encoding='utf-8') as stream:
         previous = None
         count = 0
         for row in csv.reader(stream, delimiter='\t'):
@@ -45,6 +48,7 @@ def ranges(path):
             yield lo, hi, str(asn), row[4].strip()
         if count == 0:
             raise ValueError(f'{path}: empty ASN source')
+        print(f'{path} ASN rows={count}')
 
 
 class Networks:
@@ -102,13 +106,16 @@ def load_overrides(config_path):
             raise ValueError('source verifier supports add-only snapshot configurations')
         only = args.get('onlyIPType', '')
         if kind == 'ipinfocountrycsv':
-            with gzip.open(args['uri'], 'rt') as stream:
+            with gzip.open(args['uri'], 'rt', encoding='utf-8') as stream:
                 reader = csv.DictReader(stream)
                 if not {'start_ip', 'end_ip', 'country'} <= set(reader.fieldnames or []):
                     raise ValueError('missing country CSV columns')
-                count = 0
+                counts = {4: 0, 6: 0}
                 for row in reader:
-                    lo, hi = ipaddress.ip_address(row['start_ip']), ipaddress.ip_address(row['end_ip'])
+                    try:
+                        lo, hi = ipaddress.ip_address(row['start_ip']), ipaddress.ip_address(row['end_ip'])
+                    except ValueError:
+                        raise ValueError(f'invalid country address at line {reader.line_num}') from None
                     if lo.version != hi.version or int(lo) > int(hi):
                         raise ValueError('invalid country interval')
                     code = row['country'].strip().upper()
@@ -116,9 +123,10 @@ def load_overrides(config_path):
                         raise ValueError('invalid country code')
                     if code in nets:
                         nets[code].add_range(lo, hi)
-                    count += 1
-                if not count:
+                    counts[lo.version] += 1
+                if not any(counts.values()):
                     raise ValueError('empty country CSV')
+                print(f'IPinfo country rows={sum(counts.values())} IPv4={counts[4]} IPv6={counts[6]}')
         elif kind == 'iptoasn':
             wanted = {}
             for name, asns in args['wantedList'].items():
@@ -148,6 +156,7 @@ def load_overrides(config_path):
                 raise ValueError(f'empty service source: {name}')
             for prefix in usable:
                 nets[name].add(prefix, only)
+            print(f'{name} {Path(path).name if path else "inline"} prefixes={len(usable)}')
         elif kind == 'private':
             for prefix in PRIVATE:
                 nets['PRIVATE'].add(prefix, only)
@@ -165,38 +174,60 @@ def expected_code(ip, source_code, order, networks):
     return source_code
 
 
+def download(item):
+    uri, path = item
+    request = urllib.request.Request(uri, headers={
+        'User-Agent': 'laincat-GeoIP/1.0 (+https://github.com/laincat/GeoIP)',
+    })
+    start = time.monotonic()
+    for attempt in range(3):
+        try:
+            with urllib.request.urlopen(request, timeout=60) as response:
+                if response.status != 200:
+                    raise ValueError(f'unexpected HTTP status {response.status}')
+                data = response.read(64 * 1024 * 1024 + 1)
+                host = urlsplit(response.url).hostname
+            break
+        except urllib.error.HTTPError as error:
+            if error.code < 500 or attempt == 2:
+                raise
+        except (urllib.error.URLError, TimeoutError):
+            if attempt == 2:
+                raise
+        time.sleep(3)
+    if not data or len(data) > 64 * 1024 * 1024:
+        raise ValueError('empty/oversized service response')
+    path.write_bytes(data)
+    print(f'{path.name} {host} HTTP 200 bytes={len(data)} attempts={attempt + 1} '
+          f'seconds={time.monotonic() - start:.3f}', flush=True)
+
+
 def snapshot():
     cfg = config('config.json')
     directory = Path('data/snapshots')
     directory.mkdir(parents=True, exist_ok=True)
-    for n, entry in enumerate(cfg['input']):
-        args = entry.get('args', {})
-        uri = args.get('uri', '')
-        if uri.startswith('https://'):
-            path = directory / f'{n}.input'
-            print(f'Snapshot: {uri}', flush=True)
-            request = urllib.request.Request(uri, headers={
-                'User-Agent': 'laincat-GeoIP/1.0 (+https://github.com/laincat/GeoIP)',
-            })
-            for attempt in range(3):
-                try:
-                    with urllib.request.urlopen(request, timeout=60) as response:
-                        data = response.read(64 * 1024 * 1024 + 1)
-                    break
-                except urllib.error.HTTPError as error:
-                    if error.code < 500 or attempt == 2:
-                        raise
-                    time.sleep(3)
-                except (urllib.error.URLError, TimeoutError):
-                    if attempt == 2:
-                        raise
-                    time.sleep(3)
-            if not data or len(data) > 64 * 1024 * 1024:
-                raise ValueError('empty/oversized service response')
-            path.write_bytes(data)
-            args['uri'] = str(path)
-    Path('config.snapshot.json').write_text(json.dumps(cfg, indent=2) + '\n')
-    load_overrides('config.snapshot.json')  # strict source gate before conversion
+    with TemporaryDirectory(dir=directory.parent) as tmp:
+        paths = {}
+        references = []
+        for n, entry in enumerate(cfg['input']):
+            args = entry.get('args', {})
+            uri = args.get('uri', '')
+            if uri.startswith('https://'):
+                path = paths.setdefault(uri, Path(tmp) / f'{n}.input')
+                args['uri'] = str(path)
+                references.append((args, path.name))
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            list(pool.map(download, paths.items()))
+
+        staged = Path(tmp) / 'config.snapshot.json'
+        staged.write_text(json.dumps(cfg))
+        load_overrides(staged)
+        for args, name in references:
+            args['uri'] = (directory / name).as_posix()
+        staged.write_text(json.dumps(cfg, indent=2) + '\n')
+        for path in paths.values():
+            path.replace(directory / path.name)
+        staged.replace(staged.name)
 
 
 def manifest():
@@ -205,7 +236,10 @@ def manifest():
         paths.extend(p for p in Path(directory).rglob('*') if p.is_file())
     for name in ('go.mod', 'go.sum'):
         paths.append(Path('data/v2fly-domain-list') / name)
-    result = {str(p): hashlib.sha256(p.read_bytes()).hexdigest() for p in sorted(paths)}
+    result = {}
+    for path in sorted(paths):
+        with path.open('rb') as stream:
+            result[path.as_posix()] = hashlib.file_digest(stream, 'sha256').hexdigest()
     result['compiler_revision'] = 'dd4e3c080cee602512768e8109f89fafaa94b8ca'
     result['rules_revision'] = Path('data/rules-revision').read_text().strip()
     Path('output/inputs.json').write_text(json.dumps(result, sort_keys=True, indent=2) + '\n')

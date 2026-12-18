@@ -35,9 +35,6 @@ func (e *Entry) SetExtra(key, value string) {
 
 // GetExtra 读取 SetExtra 写入的元数据；未写入时返回零值与 false。
 func (e *Entry) GetExtra(key string) (string, bool) {
-	if e.extra == nil {
-		return "", false
-	}
 	v, ok := e.extra[key]
 	return v, ok
 }
@@ -93,17 +90,7 @@ func (e *Entry) processPrefix(src any) (*netip.Prefix, IPType, error) {
 		if !ok {
 			return nil, "", ErrInvalidIP
 		}
-		ip = ip.Unmap()
-		switch {
-		case ip.Is4():
-			prefix := netip.PrefixFrom(ip, 32)
-			return &prefix, IPv4, nil
-		case ip.Is6():
-			prefix := netip.PrefixFrom(ip, 128)
-			return &prefix, IPv6, nil
-		default:
-			return nil, "", ErrInvalidIPLength
-		}
+		return e.processPrefix(ip)
 
 	case *net.IPNet:
 		prefix, ok := netipx.FromStdIPNet(src)
@@ -134,17 +121,10 @@ func (e *Entry) processPrefix(src any) (*netip.Prefix, IPType, error) {
 		}
 
 	case *netip.Addr:
-		*src = (*src).Unmap()
-		switch {
-		case src.Is4():
-			prefix := netip.PrefixFrom(*src, 32)
-			return &prefix, IPv4, nil
-		case src.Is6():
-			prefix := netip.PrefixFrom(*src, 128)
-			return &prefix, IPv6, nil
-		default:
-			return nil, "", ErrInvalidIPLength
+		if src == nil {
+			return nil, "", ErrInvalidIP
 		}
+		return e.processPrefix(*src)
 
 	case netip.Prefix:
 		ip := src.Addr()
@@ -177,34 +157,10 @@ func (e *Entry) processPrefix(src any) (*netip.Prefix, IPType, error) {
 		}
 
 	case *netip.Prefix:
-		ip := src.Addr()
-		switch {
-		case ip.Is4():
-			prefix, err := ip.Prefix(src.Bits())
-			if err != nil {
-				return nil, "", ErrInvalidPrefix
-			}
-			return &prefix, IPv4, nil
-		case ip.Is4In6():
-			ip = ip.Unmap()
-			bits := src.Bits()
-			if bits < 96 {
-				return nil, "", ErrInvalidPrefix
-			}
-			prefix, err := ip.Prefix(bits - 96)
-			if err != nil {
-				return nil, "", ErrInvalidPrefix
-			}
-			return &prefix, IPv4, nil
-		case ip.Is6():
-			prefix, err := ip.Prefix(src.Bits())
-			if err != nil {
-				return nil, "", ErrInvalidPrefix
-			}
-			return &prefix, IPv6, nil
-		default:
-			return nil, "", ErrInvalidIPLength
+		if src == nil {
+			return nil, "", ErrInvalidPrefix
 		}
+		return e.processPrefix(*src)
 
 	case string:
 		src, _, _ = strings.Cut(src, "#")
@@ -248,17 +204,7 @@ func (e *Entry) processPrefix(src any) (*netip.Prefix, IPType, error) {
 			if err != nil {
 				return nil, "", ErrInvalidIP
 			}
-			ip = ip.Unmap()
-			switch {
-			case ip.Is4():
-				prefix := netip.PrefixFrom(ip, 32)
-				return &prefix, IPv4, nil
-			case ip.Is6():
-				prefix := netip.PrefixFrom(ip, 128)
-				return &prefix, IPv6, nil
-			default:
-				return nil, "", ErrInvalidIPLength
-			}
+			return e.processPrefix(ip)
 		}
 	}
 
@@ -313,10 +259,7 @@ func (e *Entry) AddPrefix(cidr any) error {
 	if err != nil {
 		return err
 	}
-	if err := e.add(prefix, ipType); err != nil {
-		return err
-	}
-	return nil
+	return e.add(prefix, ipType)
 }
 
 // AddIPRange 直接以 [From, To] 形式写入一段连续地址，不做「区间 -> CIDR」的展开。
@@ -365,10 +308,7 @@ func (e *Entry) RemovePrefix(cidr string) error {
 	if err != nil {
 		return err
 	}
-	if err := e.remove(prefix, ipType); err != nil {
-		return err
-	}
-	return nil
+	return e.remove(prefix, ipType)
 }
 
 func (e *Entry) buildIPSet() error {
@@ -392,32 +332,20 @@ func (e *Entry) buildIPSet() error {
 }
 
 func (e *Entry) MarshalPrefix(opts ...IgnoreIPOption) ([]netip.Prefix, error) {
-	var ignoreIPType IPType
-	for _, opt := range opts {
-		if opt != nil {
-			ignoreIPType = opt()
-		}
-	}
-	disableIPv4, disableIPv6 := false, false
-	switch ignoreIPType {
-	case IPv4:
-		disableIPv4 = true
-	case IPv6:
-		disableIPv6 = true
-	}
-
+	ignore := ignoredFamily(opts)
 	if err := e.buildIPSet(); err != nil {
 		return nil, err
 	}
-
-	prefixes := make([]netip.Prefix, 0, 1024)
-
-	if !disableIPv4 && e.hasIPv4Set() {
-		prefixes = append(prefixes, e.ipv4Set.Prefixes()...)
+	var prefixes []netip.Prefix
+	if ignore != IPv4 && e.ipv4Set != nil {
+		prefixes = e.ipv4Set.Prefixes()
 	}
-
-	if !disableIPv6 && e.hasIPv6Set() {
-		prefixes = append(prefixes, e.ipv6Set.Prefixes()...)
+	if ignore != IPv6 && e.ipv6Set != nil {
+		if len(prefixes) == 0 {
+			prefixes = e.ipv6Set.Prefixes()
+		} else {
+			prefixes = append(prefixes, e.ipv6Set.Prefixes()...)
+		}
 	}
 
 	if len(prefixes) > 0 {
@@ -428,31 +356,15 @@ func (e *Entry) MarshalPrefix(opts ...IgnoreIPOption) ([]netip.Prefix, error) {
 }
 
 func (e *Entry) MarshalIPRange(opts ...IgnoreIPOption) ([]netipx.IPRange, error) {
-	var ignoreIPType IPType
-	for _, opt := range opts {
-		if opt != nil {
-			ignoreIPType = opt()
-		}
-	}
-	disableIPv4, disableIPv6 := false, false
-	switch ignoreIPType {
-	case IPv4:
-		disableIPv4 = true
-	case IPv6:
-		disableIPv6 = true
-	}
-
+	ignore := ignoredFamily(opts)
 	if err := e.buildIPSet(); err != nil {
 		return nil, err
 	}
-
-	ipranges := make([]netipx.IPRange, 0, 1024)
-
-	if !disableIPv4 && e.hasIPv4Set() {
-		ipranges = append(ipranges, e.ipv4Set.Ranges()...)
+	var ipranges []netipx.IPRange
+	if ignore != IPv4 && e.ipv4Set != nil {
+		ipranges = e.ipv4Set.Ranges()
 	}
-
-	if !disableIPv6 && e.hasIPv6Set() {
+	if ignore != IPv6 && e.ipv6Set != nil {
 		ipranges = append(ipranges, e.ipv6Set.Ranges()...)
 	}
 
@@ -464,41 +376,13 @@ func (e *Entry) MarshalIPRange(opts ...IgnoreIPOption) ([]netipx.IPRange, error)
 }
 
 func (e *Entry) MarshalText(opts ...IgnoreIPOption) ([]string, error) {
-	var ignoreIPType IPType
-	for _, opt := range opts {
-		if opt != nil {
-			ignoreIPType = opt()
-		}
-	}
-	disableIPv4, disableIPv6 := false, false
-	switch ignoreIPType {
-	case IPv4:
-		disableIPv4 = true
-	case IPv6:
-		disableIPv6 = true
-	}
-
-	if err := e.buildIPSet(); err != nil {
+	prefixes, err := e.MarshalPrefix(opts...)
+	if err != nil {
 		return nil, err
 	}
-
-	cidrList := make([]string, 0, 1024)
-
-	if !disableIPv4 && e.hasIPv4Set() {
-		for _, prefix := range e.ipv4Set.Prefixes() {
-			cidrList = append(cidrList, prefix.String())
-		}
+	cidrs := make([]string, len(prefixes))
+	for i, prefix := range prefixes {
+		cidrs[i] = prefix.String()
 	}
-
-	if !disableIPv6 && e.hasIPv6Set() {
-		for _, prefix := range e.ipv6Set.Prefixes() {
-			cidrList = append(cidrList, prefix.String())
-		}
-	}
-
-	if len(cidrList) > 0 {
-		return cidrList, nil
-	}
-
-	return nil, fmt.Errorf("entry %s has no prefix", e.GetName())
+	return cidrs, nil
 }

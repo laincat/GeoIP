@@ -54,6 +54,15 @@ def main():
         assert dat['GOOGLE'].contains(ipaddress.ip_address('8.8.8.8'))
         assert not dat['GOOGLE'].contains(ipaddress.ip_address('8.8.8.9'))
         assert dat['US'].contains(ipaddress.ip_address('2001:4860::8888'))
+        assert dat['US'].contains(ipaddress.ip_address('8.8.8.8'))
+        for output in config['output']:
+            output['args'].update(wantedList=[' google ', 'private', 'us'], excludedList=['PRIVATE'])
+        source.write_text(json.dumps(config))
+        subprocess.run([executable, 'convert', '-c', str(source)], env=env, check=True)
+        with maxminddb.open_database(str(root / 'Country.mmdb')) as reader:
+            assert reader.get('8.8.8.8')['country']['iso_code'] == 'US'
+            assert reader.get('192.168.1.1') is None
+        assert list(decode_geoip(root / 'geoip.dat')) == ['GOOGLE', 'US']
         asn_file = root / "asn.tsv.gz"
         with gzip.open(asn_file, "wt") as stream:
             stream.write("8.8.8.0\t8.8.8.255\t15169\tUS\tExample Organization\n")
@@ -77,6 +86,7 @@ def main():
         asn_file.write_bytes(b"corrupt gzip")
         failed = subprocess.run([executable, "convert", "-c", str(source)], env=env, capture_output=True)
         assert failed.returncode != 0, "corrupt gzip accepted"
+        assert hashlib.sha256((root / 'GeoLite2-ASN.mmdb').read_bytes()).hexdigest() == hashes[-1]
         print("IPv4/IPv6, overrides, DAT semantics, ASN organizations, corruption and reproducibility: passed")
 
 

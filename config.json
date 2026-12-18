@@ -1,5 +1,5 @@
 {
-  // 唯一产物：Country.mmdb
+  // 同源产物为 Country.mmdb 和 geoip.dat
   //
   // 国家维度取自 IPInfo 免费数据集，类别维度取自 iptoasn.com 与各家的公开 IP 列表。
   // 全程不需要 MaxMind 账号，也不需要那份带分发限制的 GeoLite2。

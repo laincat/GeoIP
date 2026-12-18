@@ -23,10 +23,8 @@ import argparse
 import csv
 import gzip
 import ipaddress
-import json
 import random
 import re
-import sys
 from collections import Counter
 from pathlib import Path
 
@@ -83,15 +81,6 @@ def strip_jsonc(text: str) -> str:
     return re.sub(r",(\s*[}\]])", r"\1", "".join(out))
 
 
-def load_overwrite_codes(config_path: Path) -> set[str]:
-    cfg = json.loads(strip_jsonc(config_path.read_text(encoding="utf-8")))
-    codes: set[str] = set()
-    for out in cfg.get("output", []):
-        for name in out.get("args", {}).get("overwriteList", []) or []:
-            codes.add(str(name).strip().upper())
-    return codes
-
-
 def probe_points(start: str, end: str, rng: random.Random):
     """country.csv 同时含 IPv4 与 IPv6 区间，按族返回探测点。"""
     lo, hi = ipaddress.ip_address(start), ipaddress.ip_address(end)
@@ -110,6 +99,7 @@ def main() -> int:
     parser.add_argument("--config", default="./config.snapshot.json", help="用于读取 overwriteList")
     parser.add_argument("--step", type=int, default=DEFAULT_STEP, help=f"抽样步长（默认 {DEFAULT_STEP}）")
     parser.add_argument("--min-rate", type=float, default=100.0, help="要求的最低可解释率（默认 100）")
+    parser.add_argument("--products", action="store_true", help="用同一份已解析的覆盖规则校验 DAT 和 ASN")
     args = parser.parse_args()
 
     mmdb_path = Path(args.mmdb)
@@ -148,7 +138,6 @@ def main() -> int:
     checked = 0
     direct = 0
     covered: Counter = Counter()
-    unexplained: list[tuple[str, str, str]] = []
     per_country_bad: Counter = Counter()
     per_country_total: Counter = Counter()
     families: Counter = Counter()
@@ -168,8 +157,6 @@ def main() -> int:
                     covered[got] += 1
                 else:
                     per_country_bad[code] += 1
-                    if len(unexplained) < 25:
-                        unexplained.append((str(ip), expected, got))
 
     unexplained_total = sum(per_country_bad.values())
     explained = direct + sum(covered.values())
@@ -181,16 +168,16 @@ def main() -> int:
     print(f"  无法解释    : {unexplained_total}")
     print(f"可解释率      : {rate:.4f}%")
 
-    if unexplained:
-        print("\n前 25 例无法解释（IP / CSV / MMDB）:")
-        for ip, want, got in unexplained:
-            print(f"  {ip:<26} {want:<6} -> {got}")
+    if unexplained_total:
         print("\n按国家分布（国 / 失配 / 抽样）:")
         for code, bad in per_country_bad.most_common(15):
             print(f"  {code:<6}{bad:>8}{per_country_total[code]:>10}")
 
     if rate >= args.min_rate:
-        print(f"\n✅ 通过：Country.mmdb 与 IPInfo 源文件一致，差异均可由 overwriteList 解释")
+        if args.products:
+            from verify_products import verify_all
+            verify_all((order, networks))
+        print("Country.mmdb 通过源文件与覆盖优先级校验")
         return 0
 
     print(f"\n❌ 未通过：可解释率 {rate:.4f}% < {args.min_rate}%")

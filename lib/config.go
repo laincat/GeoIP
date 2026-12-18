@@ -58,8 +58,6 @@ type config struct {
 }
 
 type inputConvConfig struct {
-	iType     string
-	action    Action
 	converter InputConverter
 }
 
@@ -83,16 +81,11 @@ func (i *inputConvConfig) UnmarshalJSON(data []byte) error {
 		return err
 	}
 
-	i.iType = config.GetType()
-	i.action = config.GetAction()
 	i.converter = config
-
 	return nil
 }
 
 type outputConvConfig struct {
-	iType     string
-	action    Action
 	converter OutputConverter
 }
 
@@ -119,10 +112,6 @@ func (i *outputConvConfig) UnmarshalJSON(data []byte) error {
 	if err != nil {
 		return err
 	}
-
-	i.iType = config.GetType()
-	i.action = config.GetAction()
 	i.converter = config
-
 	return nil
 }

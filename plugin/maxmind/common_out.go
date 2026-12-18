@@ -3,13 +3,17 @@ package maxmind
 import (
 	"encoding/json"
 	"fmt"
+	"log"
 	"os"
 	"path/filepath"
 	"strings"
 
 	"github.com/laincat/GeoIP/lib"
+	"github.com/maxmind/mmdbwriter"
+	"github.com/maxmind/mmdbwriter/mmdbtype"
 	"github.com/oschwald/geoip2-golang/v2"
 	"github.com/oschwald/maxminddb-golang/v2"
+	"go4.org/netipx"
 )
 
 var (
@@ -21,11 +25,38 @@ var (
 	defaultMaxmindOutputDir = filepath.Join("./", "output", "maxmind")
 )
 
-// newGeoLite2CountryMMDBOut 解析 output 段里的 args。
-//
-// 上游按 iType 分三路（maxmindMMDB / dbipCountryMMDB / ipinfoCountryMMDB）。
-// 本项目只保留 mmdb 这一种输出形态，对应的 dbip / ipinfo 两个插件已删除，
-// 于是三路分支收敛成一路。
+func insertEntry(writer *mmdbwriter.Tree, entry *lib.Entry, only lib.IPType, record mmdbtype.Map) error {
+	prefixes, err := entry.MarshalPrefix(lib.GetIgnoreIPType(only))
+	if err != nil {
+		return err
+	}
+	for _, prefix := range prefixes {
+		if err := writer.Insert(netipx.PrefixIPNet(prefix), record); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func writeMMDB(writer *mmdbwriter.Tree, dir, name, kind string) error {
+	if err := os.MkdirAll(dir, 0755); err != nil {
+		return err
+	}
+	file, err := os.OpenFile(filepath.Join(dir, name), os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0644)
+	if err != nil {
+		return err
+	}
+	if _, err := writer.WriteTo(file); err != nil {
+		file.Close()
+		return err
+	}
+	if err := file.Close(); err != nil {
+		return err
+	}
+	log.Printf("✅ [%s] %s --> %s", kind, name, dir)
+	return nil
+}
+
 func newGeoLite2CountryMMDBOut(iType string, iDesc string, action lib.Action, data json.RawMessage) (lib.OutputConverter, error) {
 	var tmp struct {
 		OutputName string     `json:"outputName"`

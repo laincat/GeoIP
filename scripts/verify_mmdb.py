@@ -9,7 +9,7 @@ mmdbverify 只检查文件结构，不看内容 —— 一个「结构完全合�
   3. 若干知名 IP 的解析结果（防止整库错位）
 
 用法：
-    python3 tools/verify_mmdb.py [Country.mmdb 路径]
+    python3 scripts/verify_mmdb.py [Country.mmdb 路径]
 """
 
 from __future__ import annotations

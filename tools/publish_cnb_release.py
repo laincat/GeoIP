@@ -166,14 +166,6 @@ def create_release(endpoint: str, slug: str, tag: str, target: str, title: str,
     return body.get("data", body)
 
 
-def release_assets(endpoint: str, slug: str, tag: str, token: str) -> dict[str, dict]:
-    """返回 {附件名: 附件对象}，用于按 sha256 决定要不要重传。"""
-    release = get_release_by_tag(endpoint, slug, tag, token)
-    if not release:
-        return {}
-    return {a.get("name"): a for a in (release.get("assets") or [])}
-
-
 def upload_asset(endpoint: str, slug: str, release_id: str, name: str, path: str,
                  token: str, ttl: int) -> None:
     size = os.path.getsize(path)
@@ -209,20 +201,18 @@ def upload_asset(endpoint: str, slug: str, release_id: str, name: str, path: str
 
 # --------------------------------------------------------------------------- 自检
 
-def verify_published(base: str, files: list[tuple[str, str]]) -> list[str]:
+def verify_published(base: str, digests: dict[str, str]) -> list[str]:
     """逐个下载线上文件，与本地 sha256 比对。最便宜的落地证据。"""
     problems = []
-    for name, path in files:
+    for name, local in digests.items():
         url = "%s/%s" % (base.rstrip("/"), urllib.parse.quote(name))
         req = urllib.request.Request(url, headers={"User-Agent": UA, "Cache-Control": "no-cache"})
         try:
             with urllib.request.urlopen(req, timeout=300) as r:
-                live = hashlib.sha256(r.read()).hexdigest()
+                live = hashlib.file_digest(r, 'sha256').hexdigest()
         except Exception as exc:                               # noqa: BLE001
             problems.append("线上读不到 %s：%s: %s" % (name, type(exc).__name__, exc))
             continue
-        with open(path, "rb") as fh:
-            local = hashlib.sha256(fh.read()).hexdigest()
         if live != local:
             problems.append("%s 线上 %s ≠ 本地 %s" % (name, live[:16], local[:16]))
     return problems
@@ -277,10 +267,11 @@ def main() -> int:
 
     base = args.public_base or "%s/%s/-/releases/download/%s" % (PUBLIC_BASE, args.slug, args.tag)
     log("仓库=%s  标签=%s  ttl=%s  文件=%d" % (args.slug, args.tag, args.ttl, len(files)))
+    digests = {}
     for name, path in files:
-        log("  %-34s %8d 字节  sha256=%s"
-            % (name, os.path.getsize(path),
-               hashlib.sha256(open(path, "rb").read()).hexdigest()[:16]))
+        with open(path, "rb") as fh:
+            digests[name] = hashlib.file_digest(fh, 'sha256').hexdigest()
+        log("  %-34s %8d 字节  sha256=%s" % (name, os.path.getsize(path), digests[name][:16]))
 
     if args.dry_run:
         log("dry-run：endpoint=%s  目标分支=%s" % (args.endpoint, args.target))
@@ -293,9 +284,9 @@ def main() -> int:
         log("缺少 CNB_TOKEN —— CI 里由平台注入；本地请建一个带 repo-release:rw 的令牌")
         return 1
 
-    existing = release_assets(args.endpoint, args.slug, args.tag, args.token)
     release = get_release_by_tag(args.endpoint, args.slug, args.tag, args.token)
-    if release:
+    existing = {a['name']: a for a in ((release or {}).get('assets') or [])}
+    if release is not None:
         rid = str(release.get("id") or "")
         log("版本 %s 已存在（id=%s），按内容覆盖附件" % (args.tag, rid))
     else:
@@ -311,22 +302,20 @@ def main() -> int:
             raise RuntimeError("创建返回里没有 id：%s" % json.dumps(release, ensure_ascii=False)[:400])
         log("已创建，id=%s" % rid)
 
-    changed: list[tuple[str, str]] = []
+    changed = False
     for name, path in files:
-        with open(path, "rb") as fh:
-            want = hashlib.sha256(fh.read()).hexdigest()
         have = (existing.get(name) or {}).get("hash_value") or ""
-        if have and have.lower() == want.lower():
+        if have.lower() == digests[name]:
             log("  = %s 内容未变，跳过" % name)
             continue
         upload_asset(args.endpoint, args.slug, rid, name, path, args.token, args.ttl)
-        changed.append((name, path))
+        changed = True
 
     if not changed:
         log("全部附件内容未变，无需更新")
 
     if not args.no_verify:
-        problems = verify_published(base, files)
+        problems = verify_published(base, digests)
         if problems:
             for p in problems:
                 log("  ✗ %s" % p)

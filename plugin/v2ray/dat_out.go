@@ -7,8 +7,6 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"sort"
-	"strings"
 
 	"github.com/laincat/GeoIP/lib"
 	"google.golang.org/protobuf/proto"
@@ -92,11 +90,12 @@ func (g *GeoIPDatOut) GetDescription() string {
 }
 
 func (g *GeoIPDatOut) Output(container lib.Container) error {
-	geoIPList := new(GeoIPList)
-	geoIPList.Entry = make([]*GeoIP, 0, 300)
-	updated := false
-
-	for _, name := range g.filterAndSortList(container) {
+	names := lib.OutputNames(container, g.Want, g.Exclude, nil)
+	if len(g.Want) > 0 {
+		slices.Sort(names)
+	}
+	geoIPList := &GeoIPList{Entry: make([]*GeoIP, 0, len(names))}
+	for _, name := range names {
 		entry, found := container.GetEntry(name)
 		if !found {
 			log.Printf("❌ entry %s not found\n", name)
@@ -108,17 +107,11 @@ func (g *GeoIPDatOut) Output(container lib.Container) error {
 			return err
 		}
 		geoIPList.Entry = append(geoIPList.Entry, geoIP)
-		updated = true
 	}
 
-	if !updated {
+	if len(geoIPList.Entry) == 0 {
 		return nil
 	}
-
-	// 按 country code 排序，保证可复现构建。
-	sort.SliceStable(geoIPList.Entry, func(i, j int) bool {
-		return geoIPList.Entry[i].CountryCode < geoIPList.Entry[j].CountryCode
-	})
 
 	geoIPBytes, err := proto.Marshal(geoIPList)
 	if err != nil {
@@ -126,39 +119,6 @@ func (g *GeoIPDatOut) Output(container lib.Container) error {
 	}
 
 	return g.writeFile(g.OutputName, geoIPBytes)
-}
-
-func (g *GeoIPDatOut) filterAndSortList(container lib.Container) []string {
-	excludeMap := make(map[string]bool)
-	for _, exclude := range g.Exclude {
-		if exclude = strings.ToUpper(strings.TrimSpace(exclude)); exclude != "" {
-			excludeMap[exclude] = true
-		}
-	}
-
-	wantList := make([]string, 0, len(g.Want))
-	for _, want := range g.Want {
-		if want = strings.ToUpper(strings.TrimSpace(want)); want != "" && !excludeMap[want] {
-			wantList = append(wantList, want)
-		}
-	}
-
-	if len(wantList) > 0 {
-		slices.Sort(wantList)
-		return wantList
-	}
-
-	list := make([]string, 0, 300)
-	for entry := range container.Loop() {
-		name := entry.GetName()
-		if excludeMap[name] {
-			continue
-		}
-		list = append(list, name)
-	}
-
-	slices.Sort(list)
-	return list
 }
 
 func (g *GeoIPDatOut) generateGeoIP(entry *lib.Entry) (*GeoIP, error) {
