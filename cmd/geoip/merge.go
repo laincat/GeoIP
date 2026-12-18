@@ -50,29 +50,10 @@ func getInputForMerge() lib.InputConverter {
 }
 
 func getOutputForMerge(otype string) lib.OutputConverter {
-	switch lib.IPType(otype) {
-	case lib.IPv4:
-		return &special.Stdout{
-			Type:        special.TypeStdout,
-			Action:      lib.ActionOutput,
-			Description: special.DescStdout,
-			OnlyIPType:  lib.IPv4,
-		}
-
-	case lib.IPv6:
-		return &special.Stdout{
-			Type:        special.TypeStdout,
-			Action:      lib.ActionOutput,
-			Description: special.DescStdout,
-			OnlyIPType:  lib.IPv6,
-		}
-
-	default:
-		return &special.Stdout{
-			Type:        special.TypeStdout,
-			Action:      lib.ActionOutput,
-			Description: special.DescStdout,
-		}
+	return &special.Stdout{
+		Type:        special.TypeStdout,
+		Action:      lib.ActionOutput,
+		Description: special.DescStdout,
+		OnlyIPType:  lib.IPType(otype),
 	}
-
 }

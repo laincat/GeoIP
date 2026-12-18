@@ -71,14 +71,9 @@ jobs:
           TAG: geoip
         run: |
           set -euo pipefail
-          if ! gh release view "$TAG" >/dev/null 2>&1; then
-            echo "GitHub 侧还没有 $TAG Release，本轮跳过附件镜像"
-            exit 0
-          fi
           STAGE="$RUNNER_TEMP/cnb-assets"
           mkdir -p "$STAGE"
-          # A new code push may precede the first sealed binary release. Wait
-          # for its successful build-completion event rather than mirror unsealed data.
+          # A main push can precede the first sealed binary release.
           if ! gh release view "$TAG" --json assets --jq '.assets[].name' | grep -qx snapshot-manifest.json; then
             echo "Release seal not yet available; build-completion sync will publish it"
             exit 0

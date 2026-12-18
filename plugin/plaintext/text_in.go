@@ -16,6 +16,8 @@ const (
 	DescTextIn = "Convert plaintext IP & CIDR to other formats"
 )
 
+var validEntryName = regexp.MustCompile(`^[a-zA-Z0-9_.\-]+$`)
+
 func init() {
 	lib.RegisterInputConfigCreator(TypeTextIn, func(action lib.Action, data json.RawMessage) (lib.InputConverter, error) {
 		return newTextIn(TypeTextIn, DescTextIn, action, data)
@@ -136,28 +138,10 @@ func (t *TextIn) Input(container lib.Container) (lib.Container, error) {
 		return nil, err
 	}
 
-	ignoreIPType := lib.GetIgnoreIPType(t.OnlyIPType)
-
 	if len(entries) == 0 {
 		return nil, fmt.Errorf("❌ [type %s | action %s] no entry is generated", t.Type, t.Action)
 	}
-
-	for _, entry := range entries {
-		switch t.Action {
-		case lib.ActionAdd:
-			if err := container.Add(entry, ignoreIPType); err != nil {
-				return nil, err
-			}
-		case lib.ActionRemove:
-			if err := container.Remove(entry, lib.CaseRemovePrefix, ignoreIPType); err != nil {
-				return nil, err
-			}
-		default:
-			return nil, lib.ErrUnknownAction
-		}
-	}
-
-	return container, nil
+	return lib.ApplyEntries(container, entries, t.Action, t.OnlyIPType)
 }
 
 func (t *TextIn) walkDir(dir string, entries map[string]*lib.Entry) error {
@@ -188,7 +172,7 @@ func (t *TextIn) walkLocalFile(path, name string, entries map[string]*lib.Entry)
 		entryName = filepath.Base(path)
 
 		// check filename
-		if !regexp.MustCompile(`^[a-zA-Z0-9_.\-]+$`).MatchString(entryName) {
+		if !validEntryName.MatchString(entryName) {
 			return fmt.Errorf("❌ [type %s | action %s] filename %s cannot be entry name, please remove special characters in it", t.Type, t.Action, entryName)
 		}
 

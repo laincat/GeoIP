@@ -1,4 +1,6 @@
 import importlib.util
+import hashlib
+import io
 import json
 from pathlib import Path
 import tempfile
@@ -45,6 +47,23 @@ class MirrorSecurity(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     cnb._put_file('http://upload.example/file', str(path))
                 http.assert_not_called()
+
+    def test_cnb_uses_one_metadata_request_and_checks_every_public_file(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / 'version').write_bytes(b'next')
+            (root / 'geoip.dat').write_bytes(b'data')
+            release = {'id': 1, 'assets': [{'name': 'geoip.dat', 'hash_value': hashlib.sha256(b'data').hexdigest()}]}
+            for content, expected in [(b'next', 0), (b'stale', 1)]:
+                with self.subTest(content=content), patch('sys.argv', ['publish', '--slug', 'test/project', '--files-dir', tmp, '--token', 'test']), \
+                     patch.object(cnb, '_api', return_value=(200, release)) as api, \
+                     patch.object(cnb, 'upload_asset') as upload, \
+                     patch.object(urllib.request, 'urlopen', side_effect=[io.BytesIO(b'data'), io.BytesIO(content)]) as read:
+                    self.assertEqual(cnb.main(), expected)
+                    self.assertEqual(api.call_count, 1)
+                    self.assertEqual(api.call_args.args[0], 'GET')
+                    self.assertEqual([call.args[3] for call in upload.call_args_list], ['version'])
+                    self.assertEqual(read.call_count, 2)
 
     def test_release_snapshot_rejects_missing_or_changed_assets(self):
         files = {name: 'a' * 64 for name in ('Country.mmdb', 'Country.mmdb.sha256sum', 'geoip.dat',

@@ -2,11 +2,9 @@ package special
 
 import (
 	"encoding/json"
-	"errors"
 	"io"
 	"os"
 	"slices"
-	"strings"
 
 	"github.com/laincat/GeoIP/lib"
 )
@@ -70,13 +68,17 @@ func (s *Stdout) GetDescription() string {
 }
 
 func (s *Stdout) Output(container lib.Container) error {
-	for _, name := range s.filterAndSortList(container) {
+	names := lib.OutputNames(container, s.Want, s.Exclude, nil)
+	if len(s.Want) > 0 {
+		slices.Sort(names)
+	}
+	for _, name := range names {
 		entry, found := container.GetEntry(name)
 		if !found {
 			continue
 		}
 
-		cidrList, err := s.generateCIDRList(entry)
+		cidrList, err := entry.MarshalText(lib.GetIgnoreIPType(s.OnlyIPType))
 		if err != nil {
 			continue
 		}
@@ -87,53 +89,4 @@ func (s *Stdout) Output(container lib.Container) error {
 	}
 
 	return nil
-}
-
-func (s *Stdout) filterAndSortList(container lib.Container) []string {
-	excludeMap := make(map[string]bool)
-	for _, exclude := range s.Exclude {
-		if exclude = strings.ToUpper(strings.TrimSpace(exclude)); exclude != "" {
-			excludeMap[exclude] = true
-		}
-	}
-
-	wantList := make([]string, 0, len(s.Want))
-	for _, want := range s.Want {
-		if want = strings.ToUpper(strings.TrimSpace(want)); want != "" && !excludeMap[want] {
-			wantList = append(wantList, want)
-		}
-	}
-
-	if len(wantList) > 0 {
-		// Sort the list
-		slices.Sort(wantList)
-		return wantList
-	}
-
-	list := make([]string, 0, 300)
-	for entry := range container.Loop() {
-		name := entry.GetName()
-		if excludeMap[name] {
-			continue
-		}
-		list = append(list, name)
-	}
-
-	// Sort the list
-	slices.Sort(list)
-
-	return list
-}
-
-func (s *Stdout) generateCIDRList(entry *lib.Entry) ([]string, error) {
-	entryList, err := entry.MarshalText(lib.GetIgnoreIPType(s.OnlyIPType))
-	if err != nil {
-		return nil, err
-	}
-
-	if len(entryList) == 0 {
-		return nil, errors.New("empty CIDR list")
-	}
-
-	return entryList, nil
 }

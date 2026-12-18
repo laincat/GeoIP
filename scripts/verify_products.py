@@ -3,7 +3,7 @@ import gzip
 import csv
 import ipaddress
 from pathlib import Path
-from source_snapshot import Networks, ranges, config, load_overrides
+from source_snapshot import Networks, ranges, load_overrides
 
 
 def varint(data, offset):
@@ -39,8 +39,8 @@ def fields(data):
         yield number, value
 
 
-def lists(path):
-    result = {}
+def iter_lists(path):
+    seen = set()
     for number, raw in fields(Path(path).read_bytes()):
         if number != 1 or not isinstance(raw, bytes):
             raise ValueError('invalid DAT container')
@@ -55,26 +55,36 @@ def lists(path):
                 entries.append(value)
             else:
                 raise ValueError('unexpected DAT entry field')
-        if not name or not entries or name in result:
+        if not name or not entries or name in seen:
             raise ValueError('empty/duplicate DAT entry')
-        result[name] = entries
-    if not result:
+        seen.add(name)
+        yield name, entries
+    if not seen:
         raise ValueError('empty DAT')
-    return result
+
+
+def lists(path):
+    return dict(iter_lists(path))
 
 
 def decode_geoip(path):
     result = {}
-    for name, entries in lists(path).items():
+    for name, entries in iter_lists(path):
         net = Networks()
         for entry in entries:
             values = dict(fields(entry))
-            ip = ipaddress.ip_address(values[1])
+            raw = values.get(1)
+            if not isinstance(raw, bytes) or len(raw) not in (4, 16):
+                raise ValueError('invalid packed IP address')
+            bits = len(raw) * 8
             prefix = values.get(2, 0)
-            if not isinstance(prefix, int) or not 0 <= prefix <= ip.max_prefixlen:
+            if not isinstance(prefix, int) or not 0 <= prefix <= bits:
                 raise ValueError('invalid prefix length')
-            network = ipaddress.ip_network(f'{ip}/{prefix}', strict=True)
-            net.add_range(network.network_address, network.broadcast_address)
+            lo = int.from_bytes(raw, 'big')
+            host_mask = (1 << (bits - prefix)) - 1
+            if lo & host_mask:
+                raise ValueError('nonzero host bits in GeoIP DAT')
+            net.intervals[4 if bits == 32 else 6].append((lo, lo | host_mask))
         result[name] = net.finish()
     return result
 
@@ -113,9 +123,9 @@ def verify_geosite(path, directory):
         raise ValueError('geosite differs from exact/suffix input semantics')
 
 
-def verify_geoip():
+def verify_geoip(overrides=None):
     actual = decode_geoip('output/geoip.dat')
-    order, expected = load_overrides('config.snapshot.json')
+    order, expected = overrides if overrides is not None else load_overrides('config.snapshot.json')
     for code in order:
         if code not in actual or actual[code].intervals != expected[code].intervals:
             raise ValueError(f'GeoIP DAT override mismatch: {code}')
@@ -129,10 +139,11 @@ def verify_geoip():
                 continue
             for raw in (row['start_ip'], row['end_ip']):
                 if code not in actual or not actual[code].contains(ipaddress.ip_address(raw)):
-                    raise ValueError(f'GeoIP DAT missing country boundary: {code} {raw}')
+                    raise ValueError(f'GeoIP DAT missing country boundary at sample row {idx + 1}')
                 count += 1
     if not count:
         raise ValueError('no GeoIP DAT source samples')
+    print(f'GeoIP DAT labels={len(actual)} exact overrides={len(order)} country boundaries={count}')
 
 
 def verify_asn():
@@ -161,8 +172,12 @@ def verify_asn():
     print(f'ASN source boundaries/org names: {checked} probes passed')
 
 
-if __name__ == '__main__':
+def verify_all(overrides=None):
     verify_geosite(Path('output/geosite.dat'), Path('data/dlc'))
-    verify_geoip()
+    verify_geoip(overrides)
     verify_asn()
     print('GeoIP DAT, exact/suffix geosite DAT and ASN MMDB: passed')
+
+
+if __name__ == '__main__':
+    verify_all()

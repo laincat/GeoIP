@@ -3,11 +3,6 @@ package maxmind
 import (
 	"encoding/json"
 	"log"
-	"net"
-	"os"
-	"path/filepath"
-	"slices"
-	"strings"
 
 	"github.com/laincat/GeoIP/lib"
 	"github.com/maxmind/mmdbwriter"
@@ -43,237 +38,78 @@ type GeoLite2CountryMMDBOut struct {
 	SourceMMDBURI string
 }
 
-func (g *GeoLite2CountryMMDBOut) GetType() string {
-	return g.Type
-}
-
-func (g *GeoLite2CountryMMDBOut) GetAction() lib.Action {
-	return g.Action
-}
-
-func (g *GeoLite2CountryMMDBOut) GetDescription() string {
-	return g.Description
-}
+func (g *GeoLite2CountryMMDBOut) GetType() string        { return g.Type }
+func (g *GeoLite2CountryMMDBOut) GetAction() lib.Action  { return g.Action }
+func (g *GeoLite2CountryMMDBOut) GetDescription() string { return g.Description }
 
 func (g *GeoLite2CountryMMDBOut) Output(container lib.Container) error {
-	// 元数据刻意保持 GeoLite2-Country 的形状：客户端读这个 mmdb 做 GEOIP 匹配时
-	// 会校验 database_type / languages，沿用既有取值才不会被判成未知数据库。
-	// 本项目不依赖 MaxMind 的任何数据或许可，这里只是沿用它的格式约定。
-	writer, err := mmdbwriter.New(
-		mmdbwriter.Options{
-			DatabaseType:            "GeoLite2-Country",
-			Description:             map[string]string{"en": "Customized GeoLite2 Country database"},
-			Languages:               []string{"de", "en", "es", "fr", "ja", "pt-BR", "ru", "zh-CN"},
-			RecordSize:              24,
-			IncludeReservedNetworks: true,
-
-			// Pinned via SOURCE_DATE_EPOCH so that identical inputs produce a
-			// bit-for-bit identical artifact. 0 falls back to the current time.
-			BuildEpoch: lib.BuildEpoch(),
-		},
-	)
+	writer, err := mmdbwriter.New(mmdbwriter.Options{
+		DatabaseType:            "GeoLite2-Country",
+		Description:             map[string]string{"en": "Customized GeoLite2 Country database"},
+		Languages:               []string{"de", "en", "es", "fr", "ja", "pt-BR", "ru", "zh-CN"},
+		RecordSize:              24,
+		IncludeReservedNetworks: true,
+		BuildEpoch:              lib.BuildEpoch(),
+	})
 	if err != nil {
 		return err
 	}
-
 	if g.OutputName == defaultGeoLite2CountryMMDBOutputName {
-		log.Printf("ℹ️ [type %s] build_epoch -> %s\n", g.Type, lib.BuildEpochString())
+		log.Printf("ℹ️ [type %s] build_epoch -> %s", g.Type, lib.BuildEpochString())
 	}
-
-	// Get extra info
-	extraInfo, err := g.GetExtraInfo()
+	extra, err := g.GetExtraInfo()
 	if err != nil {
 		return err
 	}
 
 	updated := false
-	for _, name := range g.filterAndSortList(container) {
+	for _, name := range lib.OutputNames(container, g.Want, g.Exclude, g.Overwrite) {
 		entry, found := container.GetEntry(name)
 		if !found {
-			log.Printf("❌ entry %s not found\n", name)
+			log.Printf("❌ entry %s not found", name)
 			continue
 		}
-
-		if err := g.marshalData(writer, entry, extraInfo); err != nil {
+		record := g.countryRecord(entry.GetName(), extra)
+		if err := insertEntry(writer, entry, g.OnlyIPType, record); err != nil {
 			return err
 		}
-
 		updated = true
 	}
-
-	if updated {
-		return g.writeFile(g.OutputName, writer)
+	if !updated {
+		return nil
 	}
-
-	return nil
+	return writeMMDB(writer, g.OutputDir, g.OutputName, g.Type)
 }
 
-func (g *GeoLite2CountryMMDBOut) filterAndSortList(container lib.Container) []string {
-	/*
-		Note: The IPs and/or CIDRs of the latter list will overwrite those of the former one
-		when duplicated data found due to MaxMind mmdb file format constraint.
-
-		Be sure to place the name of the most important list at last
-		when writing wantedList and overwriteList in config file.
-
-		The order of names in wantedList has a higher priority than which of the overwriteList.
-	*/
-
-	excludeMap := make(map[string]bool)
-	for _, exclude := range g.Exclude {
-		if exclude = strings.ToUpper(strings.TrimSpace(exclude)); exclude != "" {
-			excludeMap[exclude] = true
+func (g *GeoLite2CountryMMDBOut) countryRecord(name string, extra map[string]any) mmdbtype.Map {
+	country := mmdbtype.Map{"iso_code": mmdbtype.String(name)}
+	record := mmdbtype.Map{"country": country}
+	if extra == nil {
+		return record
+	}
+	info, ok := extra[name].(geoip2.Country)
+	if !ok {
+		log.Printf("⚠️ [type %s | action %s] not found extra info for list %s", g.Type, g.Action, name)
+		return record
+	}
+	country["names"] = localizedNames(info.Country.Names)
+	country["geoname_id"] = mmdbtype.Uint32(info.Country.GeoNameID)
+	country["is_in_european_union"] = mmdbtype.Bool(info.Country.IsInEuropeanUnion)
+	if info.Continent.Code != "" {
+		record["continent"] = mmdbtype.Map{
+			"names":      localizedNames(info.Continent.Names),
+			"code":       mmdbtype.String(info.Continent.Code),
+			"geoname_id": mmdbtype.Uint32(info.Continent.GeoNameID),
 		}
 	}
-
-	wantList := make([]string, 0, len(g.Want))
-	for _, want := range g.Want {
-		if want = strings.ToUpper(strings.TrimSpace(want)); want != "" && !excludeMap[want] {
-			wantList = append(wantList, want)
-		}
-	}
-
-	if len(wantList) > 0 {
-		return wantList
-	}
-
-	overwriteList := make([]string, 0, len(g.Overwrite))
-	overwriteMap := make(map[string]bool)
-	for _, overwrite := range g.Overwrite {
-		if overwrite = strings.ToUpper(strings.TrimSpace(overwrite)); overwrite != "" && !excludeMap[overwrite] {
-			overwriteList = append(overwriteList, overwrite)
-			overwriteMap[overwrite] = true
-		}
-	}
-
-	list := make([]string, 0, 300)
-	for entry := range container.Loop() {
-		name := entry.GetName()
-		if excludeMap[name] || overwriteMap[name] {
-			continue
-		}
-		list = append(list, name)
-	}
-
-	// Sort the lists
-	slices.Sort(list)
-
-	// Make sure the names in overwriteList are written at last
-	list = append(list, overwriteList...)
-
-	return list
+	return record
 }
 
-func (g *GeoLite2CountryMMDBOut) marshalData(writer *mmdbwriter.Tree, entry *lib.Entry, extraInfo map[string]any) error {
-	entryCidr, err := entry.MarshalText(lib.GetIgnoreIPType(g.OnlyIPType))
-	if err != nil {
-		return err
+func localizedNames(names geoip2.Names) mmdbtype.Map {
+	return mmdbtype.Map{
+		"de": mmdbtype.String(names.German), "en": mmdbtype.String(names.English),
+		"es": mmdbtype.String(names.Spanish), "fr": mmdbtype.String(names.French),
+		"ja": mmdbtype.String(names.Japanese), "pt-BR": mmdbtype.String(names.BrazilianPortuguese),
+		"ru": mmdbtype.String(names.Russian), "zh-CN": mmdbtype.String(names.SimplifiedChinese),
 	}
-
-	var record mmdbtype.DataType
-	switch strings.TrimSpace(g.SourceMMDBURI) {
-	case "": // No need to get extra info
-		// 只落 iso_code —— 产物因此不含任何需要授权分发的 MaxMind 文本数据。
-		record = mmdbtype.Map{
-			"country": mmdbtype.Map{
-				"iso_code": mmdbtype.String(entry.GetName()),
-			},
-		}
-
-	default: // Get extra info
-		info, found := extraInfo[entry.GetName()].(geoip2.Country)
-		if !found {
-			log.Printf("⚠️ [type %s | action %s] not found extra info for list %s\n", g.Type, g.Action, entry.GetName())
-
-			record = mmdbtype.Map{
-				"country": mmdbtype.Map{
-					"iso_code": mmdbtype.String(entry.GetName()),
-				},
-			}
-		} else if info.Continent.Code != "" {
-			record = mmdbtype.Map{
-				"continent": mmdbtype.Map{
-					"names": mmdbtype.Map{
-						"de":    mmdbtype.String(info.Continent.Names.German),
-						"en":    mmdbtype.String(info.Continent.Names.English),
-						"es":    mmdbtype.String(info.Continent.Names.Spanish),
-						"fr":    mmdbtype.String(info.Continent.Names.French),
-						"ja":    mmdbtype.String(info.Continent.Names.Japanese),
-						"pt-BR": mmdbtype.String(info.Continent.Names.BrazilianPortuguese),
-						"ru":    mmdbtype.String(info.Continent.Names.Russian),
-						"zh-CN": mmdbtype.String(info.Continent.Names.SimplifiedChinese),
-					},
-					"code":       mmdbtype.String(info.Continent.Code),
-					"geoname_id": mmdbtype.Uint32(info.Continent.GeoNameID),
-				},
-				"country": mmdbtype.Map{
-					"names": mmdbtype.Map{
-						"de":    mmdbtype.String(info.Country.Names.German),
-						"en":    mmdbtype.String(info.Country.Names.English),
-						"es":    mmdbtype.String(info.Country.Names.Spanish),
-						"fr":    mmdbtype.String(info.Country.Names.French),
-						"ja":    mmdbtype.String(info.Country.Names.Japanese),
-						"pt-BR": mmdbtype.String(info.Country.Names.BrazilianPortuguese),
-						"ru":    mmdbtype.String(info.Country.Names.Russian),
-						"zh-CN": mmdbtype.String(info.Country.Names.SimplifiedChinese),
-					},
-					"iso_code":             mmdbtype.String(entry.GetName()),
-					"geoname_id":           mmdbtype.Uint32(info.Country.GeoNameID),
-					"is_in_european_union": mmdbtype.Bool(info.Country.IsInEuropeanUnion),
-				},
-			}
-		} else {
-			record = mmdbtype.Map{
-				"country": mmdbtype.Map{
-					"names": mmdbtype.Map{
-						"de":    mmdbtype.String(info.Country.Names.German),
-						"en":    mmdbtype.String(info.Country.Names.English),
-						"es":    mmdbtype.String(info.Country.Names.Spanish),
-						"fr":    mmdbtype.String(info.Country.Names.French),
-						"ja":    mmdbtype.String(info.Country.Names.Japanese),
-						"pt-BR": mmdbtype.String(info.Country.Names.BrazilianPortuguese),
-						"ru":    mmdbtype.String(info.Country.Names.Russian),
-						"zh-CN": mmdbtype.String(info.Country.Names.SimplifiedChinese),
-					},
-					"iso_code":             mmdbtype.String(entry.GetName()),
-					"geoname_id":           mmdbtype.Uint32(info.Country.GeoNameID),
-					"is_in_european_union": mmdbtype.Bool(info.Country.IsInEuropeanUnion),
-				},
-			}
-		}
-
-	}
-
-	for _, cidr := range entryCidr {
-		_, network, err := net.ParseCIDR(cidr)
-		if err != nil {
-			return err
-		}
-		if err := writer.Insert(network, record); err != nil {
-			return err
-		}
-	}
-
-	return nil
-}
-
-func (g *GeoLite2CountryMMDBOut) writeFile(filename string, writer *mmdbwriter.Tree) error {
-	if err := os.MkdirAll(g.OutputDir, 0755); err != nil {
-		return err
-	}
-
-	f, err := os.OpenFile(filepath.Join(g.OutputDir, filename), os.O_WRONLY|os.O_TRUNC|os.O_CREATE, 0644)
-	if err != nil {
-		return err
-	}
-	defer f.Close()
-
-	_, err = writer.WriteTo(f)
-	if err != nil {
-		return err
-	}
-
-	log.Printf("✅ [%s] %s --> %s", g.Type, filename, g.OutputDir)
-
-	return nil
 }

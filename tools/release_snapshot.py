@@ -19,10 +19,15 @@ def sha(data):
     return hashlib.sha256(data).hexdigest()
 
 
+def file_sha(path):
+    with path.open('rb') as stream:
+        return hashlib.file_digest(stream, 'sha256').hexdigest()
+
+
 def build(directory, source):
     if not re.fullmatch(r'[0-9a-f]{40}', source):
         raise ValueError('invalid source SHA')
-    files = {f.name: sha(f.read_bytes()) for f in sorted(directory.iterdir())
+    files = {f.name: file_sha(f) for f in sorted(directory.iterdir())
              if f.is_file() and f.name != MANIFEST}
     manifest = {'schema': 1, 'source_sha': source, 'files': files}
     (directory / MANIFEST).write_text(json.dumps(manifest, sort_keys=True, indent=2) + '\n')
@@ -71,7 +76,7 @@ def fetch(directory, repo):
     validate(manifest, assets)
     for name, digest in manifest['files'].items():
         download(repo, assets[name], directory / name)
-        if sha((directory / name).read_bytes()) != digest:
+        if file_sha(directory / name) != digest:
             raise ValueError('asset digest mismatch: ' + name)
     latest = gh_json(f'repos/{repo}/releases/tags/geoip')
     current = {a['name']: a for a in latest['assets']}

@@ -7,7 +7,6 @@ import (
 	"io"
 	"net/netip"
 	"path/filepath"
-	"slices"
 	"strings"
 
 	"github.com/laincat/GeoIP/lib"
@@ -61,36 +60,13 @@ func newCountryCSVIn(action lib.Action, data json.RawMessage) (lib.InputConverte
 		}
 	}
 
-	// ASN -> 类别名，语义与上游 maxmindGeoLite2ASNCSV 保持一致：
-	// map 形式是「类别 -> ASN 列表」（多个 ASN 归并进同一类别），
-	// 数组形式则是每个 ASN 各自建一个 ASxxxx 条目。
-	wantASN := make(map[string][]string)
-	for list, asnList := range tmp.ASNList.TypeMap {
-		list = strings.ToUpper(strings.TrimSpace(list))
-		if list == "" {
-			continue
-		}
-		for _, asn := range asnList {
-			if asn = lib.NormalizeASN(asn); asn == "" {
-				continue
-			}
-			wantASN[asn] = append(wantASN[asn], list)
-		}
-	}
-	for _, asn := range tmp.ASNList.TypeSlice {
-		if asn = lib.NormalizeASN(asn); asn == "" {
-			continue
-		}
-		wantASN[asn] = append(wantASN[asn], "AS"+asn)
-	}
-
 	return &CountryCSVIn{
 		Type:        TypeCountryCSV,
 		Action:      action,
 		Description: DescCountryCSV,
 		URI:         tmp.URI,
 		Want:        wantList,
-		WantASN:     wantASN,
+		WantASN:     tmp.ASNList.ASNLists(),
 		OnlyIPType:  tmp.OnlyIPType,
 	}, nil
 }
@@ -226,9 +202,6 @@ func (c *CountryCSVIn) resolveColumns(reader *csv.Reader) (columnIndex, []string
 		return columnIndex{}, nil, fmt.Errorf("❌ [type %s | action %s] failed to read CSV: %w", c.Type, c.Action, err)
 	}
 
-	// reader.ReuseRecord 为 true 时底层切片会被后续 Read 复用，所以必须留副本
-	first = slices.Clone(first)
-
 	cols := columnIndex{start: -1, end: -1, country: -1, asn: -1}
 	for i, cell := range first {
 		switch strings.ToLower(strings.TrimSpace(strings.TrimPrefix(cell, "\ufeff"))) {
@@ -269,4 +242,3 @@ func parseAddr(record []string, idx int) (netip.Addr, bool) {
 	}
 	return lib.ParseAddrString(raw)
 }
-
