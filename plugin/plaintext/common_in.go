@@ -8,7 +8,7 @@ import (
 
 	"github.com/laincat/GeoIP/lib"
 	"github.com/tidwall/gjson"
-	"go.yaml.in/yaml/v3"
+	"go.yaml.in/yaml/v4"
 )
 
 type TextIn struct {

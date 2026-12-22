@@ -9,11 +9,10 @@ import (
 	"strings"
 
 	"github.com/laincat/GeoIP/lib"
-	"github.com/maxmind/mmdbwriter"
-	"github.com/maxmind/mmdbwriter/mmdbtype"
+	"github.com/maxmind/mmdbwriter/v2"
+	"github.com/maxmind/mmdbwriter/v2/mmdbtype"
 	"github.com/oschwald/geoip2-golang/v2"
 	"github.com/oschwald/maxminddb-golang/v2"
-	"go4.org/netipx"
 )
 
 var (
@@ -31,7 +30,7 @@ func insertEntry(writer *mmdbwriter.Tree, entry *lib.Entry, only lib.IPType, rec
 		return err
 	}
 	for _, prefix := range prefixes {
-		if err := writer.Insert(netipx.PrefixIPNet(prefix), record); err != nil {
+		if err := writer.Insert(prefix, record); err != nil {
 			return err
 		}
 	}

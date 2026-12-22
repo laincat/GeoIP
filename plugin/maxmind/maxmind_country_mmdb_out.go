@@ -5,8 +5,8 @@ import (
 	"log"
 
 	"github.com/laincat/GeoIP/lib"
-	"github.com/maxmind/mmdbwriter"
-	"github.com/maxmind/mmdbwriter/mmdbtype"
+	"github.com/maxmind/mmdbwriter/v2"
+	"github.com/maxmind/mmdbwriter/v2/mmdbtype"
 	"github.com/oschwald/geoip2-golang/v2"
 )
 
