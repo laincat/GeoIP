@@ -25,7 +25,7 @@ python3 scripts/source_snapshot.py snapshot
 bash scripts/build-geosite.sh
 ```
 
-`./geoip convert -c config.json` reads live service lists. Compare builds with identical frozen inputs and `SOURCE_DATE_EPOCH`. When unset, the CLI uses the current time for MMDB metadata. `inputs.json` contains hashes and revisions. To reproduce a past build, also retain the inputs if their terms permit it. Run `bash scripts/build-geosite.sh --reuse-inputs` to reuse the domain lists. The compiler is pinned to [v2fly dd4e3c0](https://github.com/v2fly/domain-list-community/tree/dd4e3c080cee602512768e8109f89fafaa94b8ca).
+`./geoip convert -c config.json` reads live service lists. Compare builds with identical frozen inputs and `SOURCE_DATE_EPOCH`. When unset, the CLI uses the current time for MMDB metadata. `inputs.json` contains hashes and revisions. To reproduce a past build, also retain the inputs if their terms permit it. Run `bash scripts/build-geosite.sh --reuse-inputs` to reuse the domain lists. The compiler is pinned to [v2fly a7c1bf0](https://github.com/v2fly/domain-list-community/tree/a7c1bf078fcf19d9853a74b913b1be8acbf2b9e6).
 
 ## Commands and tests
 

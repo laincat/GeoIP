@@ -100,7 +100,7 @@ jobs:
       # List assets explicitly to exclude output/.git. Upload the seal last.
       - name: Publish GitHub Release
         if: steps.delta.outputs.skip != '1'
-        uses: softprops/action-gh-release@81bcb42c54f46a088f17b147b5c05d4110f4e171 # master
+        uses: softprops/action-gh-release@68548d16fef1848a358cdd0ebde4a2d4e623b261 # master
         with:
           tag_name: ${{ env.RELEASE_TAG }}
           name: GeoIP 产物（滚动更新）
@@ -143,7 +143,7 @@ jobs:
       # Seal is uploaded only after every binary/checksum upload succeeds.
       - name: Publish release snapshot seal last
         if: steps.delta.outputs.skip != '1'
-        uses: softprops/action-gh-release@81bcb42c54f46a088f17b147b5c05d4110f4e171 # master
+        uses: softprops/action-gh-release@68548d16fef1848a358cdd0ebde4a2d4e623b261 # master
         with:
           tag_name: ${{ env.RELEASE_TAG }}
           files: output/snapshot-manifest.json
