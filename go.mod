@@ -4,8 +4,8 @@ go 1.27.0
 
 require (
 	github.com/maxmind/mmdbwriter/v2 v2.0.0-20261221211312-c98dbafab4af
-	github.com/oschwald/geoip2-golang/v2 v2.6.0
-	github.com/oschwald/maxminddb-golang/v2 v2.10.1-0.20261212195548-7f5a8caba536
+	github.com/oschwald/geoip2-golang/v2 v2.6.1
+	github.com/oschwald/maxminddb-golang/v2 v2.10.1
 	github.com/spf13/cobra v1.10.3-0.20261219181234-7e347144575b
 	github.com/tailscale/hujson v0.0.0-20261214173757-8cf2fc3ee7af
 	github.com/tidwall/gjson v1.22.1-0.20261221235056-20671d808f94
