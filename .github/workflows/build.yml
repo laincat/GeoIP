@@ -36,7 +36,7 @@ jobs:
           go-version-file-latest-patch: true
       - uses: actions/setup-python@bb5e5575e12eb054fcabfc659449102a2e4d0c9d # main
         with:
-          python-version: "3.13"
+          python-version: "3.15"
       - name: Regression tests
         run: |
           python3 -m pip install --quiet -r requirements-ci.txt

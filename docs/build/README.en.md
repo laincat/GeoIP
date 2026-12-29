@@ -4,7 +4,7 @@
 
 ## Local build
 
-Run from the repository root with Git, Bash, curl, gzip, sha256sum, the Go version in [go.mod](../../go.mod) and Python 3.13. Set `IPINFO_TOKEN` through a secure environment. Keep it out of shell history, configuration and logs.
+Run from the repository root with Git, Bash, curl, gzip, sha256sum, the Go version in [go.mod](../../go.mod) and Python 3.15. Set `IPINFO_TOKEN` through a secure environment. Keep it out of shell history, configuration and logs.
 
 ```bash
 python3 -m pip install -r requirements-ci.txt

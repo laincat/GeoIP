@@ -4,7 +4,7 @@
 
 ## 本地构建
 
-从仓库根目录运行。需要 Git、Bash、curl、gzip、sha256sum、[go.mod](../../go.mod) 指定的 Go 和 Python 3.13。通过本机安全环境注入 `IPINFO_TOKEN`。避免在命令历史、配置文件或日志中写入令牌。
+从仓库根目录运行。需要 Git、Bash、curl、gzip、sha256sum、[go.mod](../../go.mod) 指定的 Go 和 Python 3.15。通过本机安全环境注入 `IPINFO_TOKEN`。避免在命令历史、配置文件或日志中写入令牌。
 
 ```bash
 python3 -m pip install -r requirements-ci.txt
