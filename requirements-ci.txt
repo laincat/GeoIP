@@ -1,1 +1,1 @@
-maxminddb==3.3.0
+maxminddb @ git+https://github.com/maxmind/MaxMind-DB-Reader-python.git@fb4dd13ed95beac5d6ffae0e8e444b4cd4a1709c
