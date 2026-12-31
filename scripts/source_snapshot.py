@@ -240,7 +240,7 @@ def manifest():
     for path in sorted(paths):
         with path.open('rb') as stream:
             result[path.as_posix()] = hashlib.file_digest(stream, 'sha256').hexdigest()
-    result['compiler_revision'] = 'a7c1bf078fcf19d9853a74b913b1be8acbf2b9e6'
+    result['compiler_revision'] = 'eb1a975c2602c0a031879c6754dd9b9fcaf99106'
     result['rules_revision'] = Path('data/rules-revision').read_text().strip()
     Path('output/inputs.json').write_text(json.dumps(result, sort_keys=True, indent=2) + '\n')
 

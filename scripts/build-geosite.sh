@@ -29,7 +29,7 @@ if [[ ${1:-} != --reuse-inputs ]]; then
   trap - EXIT
 fi
 
-DLC_REVISION=a7c1bf078fcf19d9853a74b913b1be8acbf2b9e6
+DLC_REVISION=eb1a975c2602c0a031879c6754dd9b9fcaf99106
 compiler="$ROOT/data/v2fly-domain-list"
 if [[ ! -d $compiler/.git ]]; then
   git init -q "$compiler"

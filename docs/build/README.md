@@ -25,7 +25,7 @@ python3 scripts/source_snapshot.py snapshot
 bash scripts/build-geosite.sh
 ```
 
-`./geoip convert -c config.json` 直接读取远端服务列表。比较两个版本时应使用同一份冻结输入和同一个 `SOURCE_DATE_EPOCH`。单独运行 CLI 且未设置该变量时，MMDB 写入当前时间。`inputs.json` 只记录摘要与版本。若许可允许，需要另外保存对应输入才能复现。只重建域名库时可用 `bash scripts/build-geosite.sh --reuse-inputs`。编译器固定为 [v2fly a7c1bf0](https://github.com/v2fly/domain-list-community/tree/a7c1bf078fcf19d9853a74b913b1be8acbf2b9e6)。
+`./geoip convert -c config.json` 直接读取远端服务列表。比较两个版本时应使用同一份冻结输入和同一个 `SOURCE_DATE_EPOCH`。单独运行 CLI 且未设置该变量时，MMDB 写入当前时间。`inputs.json` 只记录摘要与版本。若许可允许，需要另外保存对应输入才能复现。只重建域名库时可用 `bash scripts/build-geosite.sh --reuse-inputs`。编译器固定为 [v2fly a7c1bf0](https://github.com/v2fly/domain-list-community/tree/eb1a975c2602c0a031879c6754dd9b9fcaf99106)。
 
 ## 项目结构与回归
 
